@@ -70,12 +70,12 @@ const LoginParams = {
 }
 
 const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : "opencode", {
-  description: "OpenCode command line interface",
+  description: "Muse CLI -- Natalie's personal fork of OpenCode",
   params: {
     ...ServerParams,
     ...PermissionParams,
     directory: Argument.String("directory").pipe(
-      Argument.withDescription("Directory to start OpenCode in"),
+      Argument.withDescription("Directory to start Muse CLI in"),
       Argument.optional,
     ),
     continue: Flag.Boolean("continue").pipe(
