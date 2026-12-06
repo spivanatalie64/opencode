@@ -501,6 +501,35 @@ describe("ModelResolver", () => {
     ),
   )
 
+  it.effect("sends unknown settings as provider options, extraBody as body, and drops SDK switches", () =>
+    Effect.gen(function* () {
+      const resolved = yield* ModelResolver.fromCatalogModel(
+        model("@opencode/ai/providers/openai-compatible", {
+          settings: {
+            apiKey: "k",
+            baseURL: "https://compatible.example/v1",
+            extraBody: { raw: 1 },
+            ...{ disabled: false, strictJsonSchema: true, includeUsage: true, name: "x" },
+            user: "u",
+            temperature_k: 1,
+          },
+          body: {},
+        }),
+      )
+      const body = (yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))).body
+
+      expect(resolved.options?.http?.body).toEqual({ raw: 1 })
+      expect(body).toMatchObject({ user: "u", temperature_k: 1 })
+      expect(Object.keys(body)).not.toContainAnyValues([
+        "extraBody",
+        "disabled",
+        "strictJsonSchema",
+        "includeUsage",
+        "name",
+      ])
+    }),
+  )
+
   it.effect("uses merged API settings for OpenAI-compatible auth and request defaults", () =>
     Effect.gen(function* () {
       const resolved = yield* ModelResolver.fromCatalogModel(

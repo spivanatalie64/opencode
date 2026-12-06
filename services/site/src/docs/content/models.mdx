@@ -198,6 +198,7 @@ OpenCode applies provider values first, model values second, and the selected va
 - Later arrays and scalar values replace earlier values.
 - Header names are matched case-insensitively.
 - Options are provider-specific and may be ignored or rejected by another provider package.
+- A `settings` key the provider package doesn't recognize is sent to the provider as written. Use `body` for raw fields that need to go at a specific place in the request body.
 
 ## Aliases
 

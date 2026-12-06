@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { ai, Media, type LanguageModel } from "../src/index.js"
 import { AmazonBedrock } from "../src/providers/amazon-bedrock.js"
 import { Anthropic } from "../src/providers/anthropic.js"
@@ -9,102 +9,90 @@ import { OpenAI } from "../src/providers/openai.js"
 import { OpenAICompatibleResponses } from "../src/providers/openai-compatible-responses.js"
 import { XAI } from "../src/providers/xai.js"
 
-// A `native` key the SDK doesn't know is sent as written, wherever the wire format takes extra parameters.
+// An unknown `native` key is sent as written; a mapped key wins over a raw key it collides with.
 const native = { temperature_k: 1 }
-const prompt = "Hello"
-const openai = OpenAI.openai({ apiKey: "test" })
-const google = Google.google({ apiKey: "test" })
-
-type Send = (fetch: typeof globalThis.fetch) => Promise<unknown>
+const openai = OpenAI.openai({ apiKey: "k" })
+const google = Google.google({ apiKey: "k" })
+type Send = (http: { fetch: typeof globalThis.fetch }) => Promise<unknown>
 const text =
-  (model: LanguageModel, options: Record<string, unknown> = native): Send =>
-  (fetch) =>
-    ai.text({ model, prompt, native: options, http: { fetch } })
+  (model: LanguageModel, input: Record<string, unknown> = native): Send =>
+  (http) =>
+    ai.text({ model, prompt: "Hi", native: input, http })
 
-const cases: ReadonlyArray<readonly [name: string, send: Send, sent?: Record<string, unknown>]> = [
+const cases: ReadonlyArray<readonly [string, Send, Record<string, unknown>?]> = [
   ["responses", text(openai.model("gpt-5"))],
   [
     "open responses",
-    text(OpenAICompatibleResponses.openaiCompatibleResponses({ apiKey: "test", baseURL: "https://x.test" }).model("m")),
+    text(OpenAICompatibleResponses.openaiCompatibleResponses({ apiKey: "k", baseURL: "https://x.test" }).model("m")),
   ],
-  ["chat completions", text(openai.model("gpt-4o", { api: "chat-completions" }))],
   [
-    "chat completions, where a mapped key wins",
-    text(openai.model("gpt-4o", { api: "chat-completions" }), { reasoningEffort: "high", reasoning_effort: "low" }),
-    { reasoning_effort: "high" },
+    "chat completions",
+    text(openai.model("gpt-4o", { api: "chat-completions" }), {
+      ...native,
+      reasoningEffort: "high",
+      reasoning_effort: "low",
+    }),
+    { ...native, reasoning_effort: "high" },
   ],
-  ["anthropic messages", text(Anthropic.anthropic({ apiKey: "test" }).model("claude-sonnet-4-5"))],
+  ["anthropic messages", text(Anthropic.anthropic({ apiKey: "k" }).model("claude-sonnet-4-5"))],
   ["gemini generate-content", text(google.model("gemini-2.5-flash"))],
   ["gemini interactions", text(google.model("gemini-2.5-flash", { api: "interactions" }))],
   [
     "bedrock converse",
-    text(AmazonBedrock.amazonBedrock({ apiKey: "test", region: "us-east-1" }).model("amazon.nova-pro-v1:0")),
+    text(AmazonBedrock.amazonBedrock({ apiKey: "k", region: "us-east-1" }).model("amazon.nova-pro-v1:0")),
     { additionalModelRequestFields: native },
   ],
-  ["cohere chat", text(Cohere.cohere({ apiKey: "test" }).model("command-a-03-2025"))],
-  ["mistral chat", text(Mistral.mistral({ apiKey: "test" }).model("mistral-large-latest"))],
-  ["image", (fetch) => ai.image.generate({ model: openai.image("gpt-image-2"), prompt, native, http: { fetch } })],
-  [
-    "speech",
-    (fetch) => ai.speech.generate({ model: openai.speech("gpt-4o-mini-tts"), text: prompt, native, http: { fetch } }),
-  ],
+  ["cohere chat", text(Cohere.cohere({ apiKey: "k" }).model("command-a-03-2025"))],
+  ["mistral chat", text(Mistral.mistral({ apiKey: "k" }).model("mistral-large-latest"))],
+  ["image", (http) => ai.image.generate({ model: openai.image("gpt-image-2"), prompt: "Hi", native, http })],
+  ["speech", (http) => ai.speech.generate({ model: openai.speech("gpt-4o-mini-tts"), text: "Hi", native, http })],
   [
     "transcription",
-    (fetch) =>
+    (http) =>
       ai.transcription.generate({
         model: openai.transcription("gpt-4o-transcribe"),
-        audio: Media.bytes(Uint8Array.from([0x49, 0x44, 0x33, 1, 2, 3]), "audio/mpeg"),
+        audio: Media.bytes(Uint8Array.from([0x49, 0x44, 0x33]), "audio/mpeg"),
         native,
-        http: { fetch },
+        http,
       }),
     { temperature_k: "1" },
   ],
   [
     "video",
-    (fetch) =>
+    (http) =>
       ai.video.generate({
-        model: XAI.xai({ apiKey: "test" }).video("grok-imagine-video-1.5"),
-        prompt,
+        model: XAI.xai({ apiKey: "k" }).video("grok-imagine-video-1.5"),
+        prompt: "Hi",
         native,
-        http: { fetch },
+        http,
       }),
   ],
   [
     "embedding",
-    (fetch) =>
-      ai.embedding.generate({
-        model: openai.embedding("text-embedding-3-small"),
-        values: [prompt],
-        native,
-        http: { fetch },
-      }),
+    (http) =>
+      ai.embedding.generate({ model: openai.embedding("text-embedding-3-small"), values: ["Hi"], native, http }),
   ],
   [
     "decision",
-    (fetch) =>
+    (http) =>
       ai.decision.generate({
         model: openai.decision("gpt-6-luna"),
-        input: prompt,
-        questions: [{ name: "greeting", type: "choice", instructions: "Greeting?", choices: [{ value: true }] }],
+        input: "Hi",
+        questions: [{ name: "q", type: "choice", instructions: "?", choices: [{ value: true }] }],
         native,
-        http: { fetch },
+        http,
       }),
   ],
 ]
 
-describe("unknown native options", () => {
-  test.each(cases)("%s sends them as written", async (_, send, sent = native) => {
-    const bodies: Array<Record<string, unknown>> = []
-    const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init)
-      bodies.push(
-        request.headers.get("content-type")?.startsWith("multipart/")
-          ? Object.fromEntries(await request.formData())
-          : await request.json(),
-      )
-      return new Response("{}", { status: 400 })
-    }
-    await send(Object.assign(fetch, { preconnect: globalThis.fetch.preconnect })).catch(() => undefined)
-    expect(bodies[0]).toMatchObject(sent)
-  })
+test.each(cases)("%s sends unknown native options as written", async (_, send, sent = native) => {
+  const bodies: Array<unknown> = []
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const multipart = request.headers.get("content-type")?.startsWith("multipart/")
+    bodies.push(multipart ? Object.fromEntries(await request.formData()) : await request.json())
+    return new Response("{}", { status: 400 })
+  }
+  await send({ fetch: Object.assign(fetch, { preconnect: globalThis.fetch.preconnect }) }).catch(() => undefined)
+  expect(bodies[0]).toMatchObject(sent)
 })

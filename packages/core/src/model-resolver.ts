@@ -18,6 +18,7 @@ import { Integration } from "./integration.js"
 import { Capabilities, Compatibility, ID, Info, Model, Ref, VariantID } from "./model.js"
 import type { RuntimeInfo } from "./model.js"
 import { Npm } from "@opencode/util/npm"
+import { isRecord } from "@opencode/util/record"
 import { Provider } from "./provider.js"
 
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
@@ -325,6 +326,8 @@ const defaultEncoding = (
     : undefined
 }
 
+const V1_SWITCHES = ["disabled", "strictJsonSchema", "includeUsage", "name"] as const
+
 /** Settings and package loading shared by every model type: credentials, variables, canonical provider, overlays. */
 const loadCatalogPackage = Effect.fn("ModelResolver.loadCatalogPackage")(function* (
   model: RuntimeInfo,
@@ -335,16 +338,19 @@ const loadCatalogPackage = Effect.fn("ModelResolver.loadCatalogPackage")(functio
   const configured = resolved.settings ?? {}
   const specifier = Provider.packageName(resolved.package)
   if (!specifier || Provider.isAISDK(specifier)) return yield* unsupported(resolved)
-  const mapped = yield* prepareProviderSettings(resolved, Provider.nativeSettings(configured))
+  // `extraBody` holds raw request fields; the other keys are SDK switches v1 read instead of sending.
+  const { extraBody, ...native } = Struct.omit(Provider.nativeSettings(configured), V1_SWITCHES)
+  const mapped = yield* prepareProviderSettings(resolved, native)
   const module = yield* (dependencies?.loadPackage ?? Provider.loadPackage)(specifier).pipe(
     Effect.mapError((error) => initialization(resolved, "load", error.cause)),
   )
   const settings = {
     ...(credential ? Struct.omit(mapped, ["accessToken", "apiKey", "authToken"]) : mapped),
-    ...(resolved.canonical === undefined ? {} : { provider: resolved.canonical }),
+    // Only the compatible packages take a `provider`; any other package would send it as a provider option.
+    ...(resolved.canonical === undefined || !/-compatible/.test(specifier) ? {} : { provider: resolved.canonical }),
     ...nativeCredentialSettings(resolved, specifier, credential),
     headers: resolved.headers,
-    body: resolved.body,
+    body: Provider.mergeOverlay(isRecord(extraBody) ? extraBody : undefined, resolved.body),
   }
   return { resolved, configured, module, settings }
 })
