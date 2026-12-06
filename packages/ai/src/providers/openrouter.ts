@@ -128,6 +128,8 @@ const protocol = Protocol.make({
         },
       }).pipe(Effect.map((body) => bodyOptions(body, request.native, request.maxTokens))),
   },
+  // OpenRouter has always received the Chat Completions option names as written too.
+  nativeKeys: [...Object.keys(Options.fields), "promptCacheKey"],
   stream: OpenAIChat.protocol.stream,
 })
 
@@ -140,9 +142,6 @@ const fitReasoning = (reasoning: Record<string, unknown>, maxTokens: number | un
 
 const bodyOptions = (body: OpenAIChat.OpenAIChatBody, input: unknown, maxTokens: number | undefined) => {
   const openrouter = isRecord(input) ? input : {}
-  const options = Object.fromEntries(
-    Object.entries(openrouter).filter(([key]) => !(key in Options.fields) && key !== "promptCacheKey"),
-  )
   const known = decodeOptions(openrouter)
   const usage =
     openrouter.usage === undefined || known.usage === true
@@ -151,7 +150,6 @@ const bodyOptions = (body: OpenAIChat.OpenAIChatBody, input: unknown, maxTokens:
         ? { include: false }
         : known.usage
   return {
-    ...options,
     ...body,
     ...(usage !== undefined ? { usage } : {}),
     ...sharedOptions(known),
@@ -193,6 +191,7 @@ const responsesProtocol = Protocol.make({
         Effect.map((body) => ({ ...body, ...sharedOptions(decodeOptions(request.native ?? {})) })),
       ),
   },
+  nativeKeys: [...(OpenResponses.protocol.nativeKeys ?? []), ...Object.keys(SharedOptions.fields)],
   stream: OpenResponses.protocol.stream,
   supportsEffortUpdates: OpenResponses.protocol.supportsEffortUpdates,
 })

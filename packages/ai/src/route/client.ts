@@ -3,6 +3,7 @@ import { Cause, Effect, Option, Schema, Stream } from "effect"
 import { Api } from "../api.js"
 import { resolve } from "./credential.js"
 import { Endpoint } from "./endpoint.js"
+import { Protocol } from "./protocol.js"
 import { RequestExecutor } from "./executor.js"
 import type { HttpMiddleware, TransportRuntime, WebSocketChannelExecutor } from "./transport/index.js"
 import { applyCachePolicy } from "../cache-policy.js"
@@ -390,7 +391,7 @@ export const compile = Effect.fn("LLM.compile")(function* (request: LLMRequest, 
     )
   const resolved = prepareRequest(yield* resolveModel(request))
   const api = internal(resolved.model.api)
-  const body = yield* api.protocol.body.from(resolved)
+  const body = Protocol.withNative(api.protocol, resolved.native, yield* api.protocol.body.from(resolved))
   const prepared = yield* prepareTransport(api, body, resolved, options)
   return { request: resolved, api, body, prepared }
 })

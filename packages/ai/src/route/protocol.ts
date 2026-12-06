@@ -1,12 +1,15 @@
 import { Schema, type Effect } from "effect"
-import type {
-  AIError,
-  LanguageModelSanitizerCompatibility,
-  StreamEvent,
-  LLMRequest,
-  ProtocolID,
+import {
+  mergeJsonRecords,
+  type AIError,
+  type LanguageModelSanitizerCompatibility,
+  type NativeOptions,
+  type StreamEvent,
+  type LLMRequest,
+  type ProtocolID,
 } from "../schema/index.js"
 import { flattenRequest } from "../protocols/shared.js"
+import { isRecord } from "../utils/record.js"
 import type { ToolUpdateEncoding } from "../tool-updates.js"
 
 /**
@@ -55,6 +58,10 @@ export interface Protocol<Body, Frame, Event, State> {
   readonly namespaces?: boolean
   /** Tool schema sanitizer for every model on this protocol unless the model's compatibility sets one; wrappers around another `body.from` must forward it. */
   readonly sanitizer?: LanguageModelSanitizerCompatibility
+  /** The `native` keys `body.from` maps. Every other `native` key is sent as written; unset sends none. Wrappers add their own keys to the ones they wrap. */
+  readonly nativeKeys?: ReadonlyArray<string>
+  /** The body field the wire format takes extra model parameters in, for the `native` keys `body.from` doesn't map; the top level when unset. */
+  readonly nativeField?: string
 }
 
 export interface ProtocolBody<Body> {
@@ -92,6 +99,24 @@ export const make = <Body, Frame, Event, State>(
   input.namespaces
     ? input
     : { ...input, body: { ...input.body, from: (request) => input.body.from(flattenRequest(request)) } }
+
+/** `body` with the request's unmapped `native` keys merged under it, so a mapped field wins over a raw key it collides with. */
+export const withNative = <Body>(
+  protocol: Pick<Protocol<Body, unknown, unknown, unknown>, "nativeKeys" | "nativeField">,
+  native: NativeOptions | undefined,
+  body: Body,
+): Body => {
+  const known = protocol.nativeKeys ?? []
+  const extra = Object.fromEntries(Object.entries(native ?? {}).filter(([key]) => !known.includes(key)))
+  if (protocol.nativeKeys === undefined || Object.keys(extra).length === 0 || !isRecord(body)) return body
+  const field = protocol.nativeField
+  // The extra keys are unknown to the body schema by definition, so the result keeps the protocol's body type.
+  return (
+    field === undefined
+      ? mergeJsonRecords(extra, body)
+      : { ...body, [field]: mergeJsonRecords(extra, isRecord(body[field]) ? body[field] : undefined) }
+  ) as Body
+}
 
 export const jsonEvent = <const S extends Schema.Top>(schema: S) => Schema.fromJsonString(schema)
 
